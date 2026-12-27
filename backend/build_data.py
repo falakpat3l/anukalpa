@@ -20,6 +20,7 @@ The page turns each row back into {"b": brand, "s": [[salt, strength], ...], "f"
 
 Run:  python3 backend/build_data.py
 Only rewrite manifest.json for the data files already there:  python3 backend/build_data.py --manifest
+Mend names in the files already there (no downloads):  python3 backend/build_data.py --repair
 """
 import csv
 import gzip
@@ -36,8 +37,20 @@ SRC = HERE / "sources"
 OUT = HERE.parent / "docs" / "data"
 
 
+def mend(text):
+    """Some Canadian names were saved twice in different encodings: 'CR\u00c3\u0088ME' -> 'CR\u00c8ME'."""
+    if not re.search("[\u00c3\u00e3\u00c2\u00e2][\u0080-\u00bf]", text):
+        return text
+    try:
+        fixed = text.upper().encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return text
+    return fixed if text.isupper() else fixed.title()
+
+
 def tidy(text):
     """'ACETAMINOPHEN' -> 'Acetaminophen'; keeps short codes like 'D3' readable."""
+    text = mend(text or "")
     text = re.sub(r"\s+", " ", (text or "").strip())
     return text.title() if text.isupper() else text
 
@@ -54,6 +67,18 @@ def add(rows, seen, brand, salts, form, maker):
     rows.append({"b": brand, "s": salts, "f": tidy(form).lower(), "m": tidy(maker)})
 
 
+COMPANY = re.compile(r"\b(limited|pharma|pharmaceuticals?|laborator(y|ies)|healthcare|sangh|therapeutics)\b")
+
+
+def split_form(form, maker, known):
+    """A few DISB rows have the company inside the form: 'oral tablet cipla limited' -> 'oral tablet', 'Cipla Limited'."""
+    low = form.lower().strip()
+    if not COMPANY.search(low):
+        return form, maker
+    base = max((k for k in known if low.startswith(k + " ")), key=len, default="")
+    return (base, maker or low[len(base):].strip().title()) if base else (form, maker)
+
+
 def india():
     """Hand-made list first (checked by a pharmacist), then the DISB list (C-DAC/NRCeS, CC BY 4.0)."""
     rows, seen = [], set()
@@ -62,12 +87,15 @@ def india():
         continue
       opener = gzip.open if name.endswith(".gz") else open
       with opener(HERE / name, "rt", newline="", encoding="utf-8") as f:
-        for r in csv.DictReader(f):
+        table = list(csv.DictReader(f))
+        known = {r["form"].lower().strip() for r in table if not COMPANY.search(r["form"].lower())}
+        for r in table:
+            form, maker = split_form(r["form"], r.get("maker", "") or "", known)
             salts = []
             for part in r["salts"].split(" + "):
                 m = re.match(r"\s*(.+?)\s+([\d.,]+\s*\S.*)$", part.strip())
                 salts.append([m.group(1), m.group(2)] if m else [part.strip(), ""])
-            add(rows, seen, r["brand"], salts, r["form"], r.get("maker", ""))
+            add(rows, seen, r["brand"], salts, form, maker)
     return rows
 
 
@@ -175,6 +203,31 @@ def compact(rows):
     return {**{k: list(v) for k, v in lists.items()}, "rows": out}
 
 
+def expand(data):
+    """The compact file back to plain rows (the opposite of compact)."""
+    for r in data["rows"]:
+        yield {"b": r[0], "f": data["forms"][r[1]], "m": data["makers"][r[2]],
+               "s": [[data["salts"][r[i]], data["strengths"][r[i + 1]]] for i in range(3, len(r), 2)]}
+
+
+def repair():
+    """Mend names in the country files already there, without downloading the sources again. India is rebuilt from its lists."""
+    index = json.loads((OUT / "index.json").read_text(encoding="utf-8"))
+    for c in index:
+        path = OUT / f"{c['code']}.json"
+        if c["code"] == "IN":
+            rows = india()
+        else:
+            rows = [{**r, "b": mend(r["b"]), "m": mend(r["m"]), "s": [[mend(a), b] for a, b in r["s"]]}
+                    for r in expand(json.loads(path.read_text(encoding="utf-8")))]
+        rows.sort(key=lambda r: r["b"].lower())
+        write(path, json.dumps(compact(rows), ensure_ascii=False, separators=(",", ":")))
+        c["count"] = len(rows)
+        print(f"{c['name']}: {len(rows)} products")
+    write(OUT / "index.json", json.dumps(index, indent=1) + "\n")
+    write_manifest()
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     sources = [
@@ -204,5 +257,7 @@ def main():
 if __name__ == "__main__":
     if "--manifest" in sys.argv[1:]:
         write_manifest()
+    elif "--repair" in sys.argv[1:]:
+        repair()
     else:
         main()

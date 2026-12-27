@@ -59,6 +59,6 @@ jobs:
             gh release upload "$TAG" "$APK" "$AAB" --clobber
           else
             gh release create "$TAG" "$APK" "$AAB" --prerelease --title "anukalpa $TAG" \
-              --notes "Test build for Android. Web version: https://falakpat3l.github.io/anukalpa/" \
+              --notes "Test build for Android. New in this version: other brands are now grouped by type, so a tablet is never listed next to an injection. Misspelled names get suggestions, you can open the full list of brands, and broken names in the Indian and Canadian lists are fixed. Web version: https://falakpatel.com/anukalpa/" \
               --target "$GITHUB_SHA"
           fi

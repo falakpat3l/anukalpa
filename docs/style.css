@@ -67,7 +67,8 @@ overflow-wrap:anywhere;animation:in .18s ease-out}
 .chips button{font-size:14px;background:none;border:1px solid var(--line);border-radius:999px;padding:3px 12px;cursor:pointer;
 max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color .15s,background-color .15s}
 .chips button:hover{border-color:var(--accent);background:var(--card2)}
-.more{font-size:13px;color:var(--muted);align-self:center;padding:0 4px}
+.chips .more{font-size:13px;color:var(--accent);border-color:transparent;padding:3px 8px}
+.other{color:var(--muted);font-size:13px;margin:12px 0 0}
 .none{color:var(--muted);font-size:14px;margin:6px 0 0}
 .card>.none{margin-top:12px}
 .share{flex:none;display:inline-flex;align-items:center;gap:5px;font-size:13px;background:none;border:1px solid var(--line);border-radius:999px;

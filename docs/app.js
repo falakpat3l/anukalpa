@@ -8,13 +8,14 @@ var want = 0;                // counts country choices, so a slow old download d
 var byKey = {};              // salt combination -> every product with it, for fast "same salts" lookups
 var allRows = [];            // every loaded product, rebuilt when a country loads
 var shownRows = [];          // products on screen now, for the Share buttons
+var moreLists = [];          // the full brand lists behind the "+12 more" buttons on screen
 var pushNext = false;        // the next search gets its own history entry (a tap, not typing)
 var commit = false;          // the next search with results goes into Recent
 var last = null;             // the last search that found something: {q, c}
 var q = document.getElementById("q"), out = document.getElementById("out"), chips = document.getElementById("countries");
 var stat = document.getElementById("status"), field = document.getElementById("field"), recentBox = document.getElementById("recent");
 var IN_APP = location.host === "appassets.androidplatform.net";
-var SITE = "https://falakpat3l.github.io/anukalpa/";
+var SITE = "https://falakpatel.com/anukalpa/";
 
 // Short labels for the country buttons and badges (full names stay in index.json).
 var SHORT = {IN: "India", US: "US", CA: "Canada", EU: "EU"};
@@ -41,7 +42,12 @@ var MINERALS = {sodium: 1, potassium: 1, calcium: 1, magnesium: 1, zinc: 1, ferr
 function esc(t) {
   return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
-function norm(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+function norm(t) {
+  t = String(t).toLowerCase();
+  // "crème" is found by typing "creme".
+  if (/[^\x00-\x7f]/.test(t) && t.normalize) t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return t.replace(/[^a-z0-9]+/g, " ").trim();
+}
 // One spelling for each name, so "acetaminophen" finds paracetamol and "amoxycillin" finds amoxicillin.
 function canon(t) {
   var n = norm(t);
@@ -68,6 +74,39 @@ function strength(t) {
   var m = /^(\d*\.?\d+)(mcg|mg|g)$/.exec(s);
   return m ? +(parseFloat(m[1]) * {mcg: 0.001, mg: 1, g: 1000}[m[2]]).toFixed(6) + "mg" : s;
 }
+// The type of a medicine, from its form. The same salt as an injection, a syrup or a slow-release tablet
+// is not a swap for an ordinary tablet, so these are never listed together.
+var KINDS = {
+  slow: "Slow-release tablets or capsules", gastro: "Gastro-resistant tablets or capsules", oral: "Tablets or capsules",
+  liquid: "Syrups and other liquids to swallow", fluid: "Liquids and powders (the list does not say how they are used)",
+  mouth: "For the mouth and throat", injection: "Injections", depot: "Long-acting or liposomal injections", eye: "For the eyes", ear: "For the ears", nose: "For the nose",
+  inhaled: "Inhaled", patch: "Patches", skin: "For the skin", rectal: "Rectal", vaginal: "Vaginal", other: "Other forms", none: "Form not listed"};
+var kindSeen = {};
+function kindOf(form) {
+  if (kindSeen[form]) return kindSeen[form];
+  var f = form.toLowerCase(), solid = /tablet|capsule|pill|caplet|granule|pellet|globule|lozenge|gum|wafer|film/.test(f), k;
+  if (!f) k = "none";
+  else if (/inject|infusion|\/vial/.test(f)) k = /(prolonged|extended|sustained)[- ]release|liposom/.test(f) ? "depot" : "injection";
+  else if (/vaginal|pessary|intrauterine|ovule|douche/.test(f)) k = "vaginal";
+  else if (/rectal|suppositor|enema/.test(f)) k = "rectal";
+  else if (/\beye\b|ophthalmic|gel forming/.test(f)) k = "eye";
+  else if (/\bear\b|\botic\b/.test(f)) k = "ear";
+  else if (/nasal/.test(f)) k = "nose";
+  else if (/inhal|nebuli|endotracheo|\bgas\b/.test(f)) k = "inhaled";
+  else if (/patch|transdermal|plaster/.test(f)) k = "patch";
+  else if (/mouthwash|rinse|gargle|dentifrice|oromucosal|dental|pastille|lozenge|troche|buccal|sublingual|oral (gel|paste)/.test(f)) k = "mouth";
+  else if (/chewable (gel|bar)|bar, chewable/.test(f)) k = "oral";
+  else if (/cream|ointment|lotion|gel\b|cutaneous|shampoo|soap|salve|liniment|cloth|swab|wipe|stick|foam|paste|lipstick|dressing/.test(f)) k = "skin";
+  else if (solid && /(prolonged|extended|sustained|controlled|modified|slow|combined)[- ]?(release|delivery)|and extended/.test(f)) k = "slow";
+  else if (solid && /gastro-resistant|delayed|enteric/.test(f)) k = "gastro";
+  else if (solid && !/for (oral )?(solution|suspension)/.test(f)) k = "oral";
+  else if (/(sustained|extended|prolonged)[- ]release|aerosol|metered|spray/.test(f)) k = "other";
+  else if (/syrup|elixir|\boral\b|(tablet|granule)s?,? for/.test(f)) k = "liquid";
+  // The US and Canadian lists often say only "solution": it could be a syrup, an eye drop or an injection.
+  else if (/solution|suspension|liquid|drops|emulsion|tincture|powder|granule/.test(f)) k = "fluid";
+  else k = "other";
+  return (kindSeen[form] = k);
+}
 // p.key groups products by salts without their form, p.full keeps the exact salts (same order).
 function addKeys(p) {
   var parts = p.s.map(function (s) {
@@ -75,7 +114,8 @@ function addKeys(p) {
     return {k: bare(full) + "@" + st, f: full, plain: bare(full) === full};
   }).sort(function (a, b) { return a.k < b.k ? -1 : a.k > b.k ? 1 : a.f < b.f ? -1 : a.f > b.f ? 1 : 0; });
   p.key = parts.map(function (x) { return x.k; }).join("|");
-  p.fk = parts.map(function (x) { return x.f + "@" + x.k; }).join("|");
+  p.kind = kindOf(p.f || "");
+  p.fk = p.kind + (p.kind === "other" ? p.f : "") + "|" + parts.map(function (x) { return x.f + "@" + x.k; }).join("|");
   p.full = parts.map(function (x) { return x.f; });
   p.plain = parts.map(function (x) { return x.plain; });
 }
@@ -86,6 +126,9 @@ function sameSalts(a, b) {
   }
   return true;
 }
+// "Other forms" holds many different things (sprays, kits, implants), so there the form itself must match too.
+function sameKind(a, b) { return a.kind === b.kind && (a.kind !== "other" || a.f === b.f); }
+
 function country(code) { return countries.filter(function (c) { return c.code === code; })[0] || {code: code, name: code}; }
 function longName(code) { return code === "ALL" ? "all countries" : country(code).name; }
 function shortName(code) { return code === "ALL" ? "All" : SHORT[code] || country(code).name; }
@@ -97,10 +140,13 @@ function cut(t, n) { return t.length > n ? t.slice(0, n - 1) + "…" : t; }
 // The data files store each form, maker, salt and strength once (see backend/build_data.py).
 // Turn each compact row back into {b: brand, s: [[salt, strength]], f: form, m: maker}.
 function expand(d) {
+  // The searchable words of each form, maker and strength, worked out once per list, not once per product.
+  function words(t) { t = norm(t); return t ? " " + t : ""; }
+  var forms = d.forms.map(words), makers = d.makers.map(words), strengths = d.strengths.map(words);
   return d.rows.map(function (r) {
-    var s = [];
-    for (var i = 3; i < r.length; i += 2) s.push([d.salts[r[i]], d.strengths[r[i + 1]]]);
-    return {b: r[0], f: d.forms[r[1]], m: d.makers[r[2]], s: s};
+    var s = [], more = forms[r[1]] + makers[r[2]];
+    for (var i = 3; i < r.length; i += 2) { s.push([d.salts[r[i]], d.strengths[r[i + 1]]]); more += strengths[r[i + 1]]; }
+    return {b: r[0], f: d.forms[r[1]], m: d.makers[r[2]], s: s, more: more};
   });
 }
 
@@ -238,10 +284,12 @@ var SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 
 function card(p, twin, i) {
   // The same salts and strength elsewhere: other brands, grouped by country (only lists already loaded).
-  var byC = {}, seenC = {};
+  // Only the same type of medicine (tablets with tablets). Other types are counted, not listed.
+  var byC = {}, seenC = {}, others = {};
   (byKey[p.key] || []).forEach(function (o) {
     // Skip this product itself, and names that differ only in case or spacing.
     if (o === p || (o.c === p.c && o.nb === p.nb) || !sameSalts(p, o)) return;
+    if (!sameKind(o, p)) { others[o.kind] = (others[o.kind] || 0) + 1; return; }
     var l = byC[o.c] = byC[o.c] || [], seen = seenC[o.c] = seenC[o.c] || {};
     if (!seen[o.nb]) { seen[o.nb] = 1; l.push(o.b); }
   });
@@ -252,17 +300,20 @@ function card(p, twin, i) {
     (meta ? '<p class="meta">' + meta + "</p>" : "") +
     '<div class="ask"><p class="label">Generic name to ask for</p><p class="generic">' + generic + "</p></div>";
   // A card higher up already lists the brands with these salts: point to it instead of repeating them.
-  if (twin) return top + '<p class="none">Same salts and strength as ' + esc(twin.b) + " above.</p></article>";
+  if (twin) return top + '<p class="none">Same salts and strength as ' + esc(twin.b) + " above" + (p.kind === "none" ? "" : ", and the same type of medicine") + ".</p></article>";
   var order = [p.c].concat(countries.map(function (c) { return c.code; }).filter(function (c) { return c !== p.c; }));
   var groups = order.filter(function (c) { return byC[c]; }).map(function (c) {
     var names = byC[c], shown = names.slice(0, 12);
     return '<div class="group"><p class="gname">' + esc(country(c).name) + " <span>&middot; " + fmt(names.length) + "</span></p>" +
       '<div class="chips">' + shown.map(function (n) {
         return '<button type="button" data-q="' + esc(n) + '" data-c="' + esc(c) + '" title="' + esc(n) + '">' + esc(n) + "</button>";
-      }).join("") + (names.length > shown.length ? '<span class="more">+' + fmt(names.length - shown.length) + " more</span>" : "") + "</div></div>";
+      }).join("") + (names.length > shown.length ? '<button type="button" class="more" data-more="' + (moreLists.push({c: c, names: names}) - 1) + '">+' + fmt(names.length - shown.length) + " more</button>" : "") + "</div></div>";
   }).join("");
-  return top + '<div class="same"><p class="label">Same salts and strength</p>' +
+  var rest = Object.keys(others).sort(function (a, b) { return others[b] - others[a]; });
+  return top + '<div class="same"><p class="label">Same salts and strength' + (p.kind === "none" ? "" : " &middot; " + esc(KINDS[p.kind])) + "</p>" +
     (groups || '<p class="none">No other brand found in the loaded ' + (Object.keys(loaded).length > 1 ? "lists" : "list") + ".</p>") +
+    (rest.length ? '<p class="other">Same salts and strength, but listed as another type, so not shown here: ' + rest.map(function (k) {
+      return esc(KINDS[k].charAt(0).toLowerCase() + KINDS[k].slice(1)) + " (" + fmt(others[k]) + ")"; }).join(", ") + ".</p>" : "") +
     "</div></article>";
 }
 
@@ -274,6 +325,53 @@ function rank(p, t, ti) {
   if (p.ns.indexOf(ti) >= 0) return 3;
   if (p.nb.indexOf(t) >= 0) return 4;
   return 5;
+}
+
+// ---------- Did you mean ----------
+// Every word used in the brand and salt names of the chosen list, with how often it is used. Made on the first miss.
+var wordLists = {};
+function wordsOf(list) {
+  if (wordLists[pick]) return wordLists[pick];
+  var n = {};
+  list.forEach(function (p) {
+    (p.nb + " " + p.ns).split(" ").forEach(function (w) { if (w.length > 3 && !/\d/.test(w)) n[w] = (n[w] || 0) + 1; });
+  });
+  return (wordLists[pick] = {n: n, all: Object.keys(n)});
+}
+// How many letters differ between two words (a swap of two neighbours counts as one). Stops early above "max".
+function apart(a, b, max) {
+  var before = null, prev = [], cur, i, j, best;
+  for (j = 0; j <= b.length; j++) prev[j] = j;
+  for (i = 1; i <= a.length; i++) {
+    cur = [i]; best = i;
+    for (j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (before && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], before[j - 2] + 1);
+      if (cur[j] < best) best = cur[j];
+    }
+    if (best > max) return max + 1;
+    before = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+function hasAll(p, words) {
+  return words.every(function (w) { return p.nb.indexOf(w) >= 0 || p.ns.indexOf(w) >= 0 || p.more.indexOf(" " + w) >= 0; });
+}
+// Up to 4 close spellings that do find something. Only offered, never searched by itself: similar names can be different medicines.
+function suggest(words, list) {
+  var known = wordsOf(list), at = -1;
+  words.forEach(function (w, i) { if (at < 0 && w.length > 3 && !/\d/.test(w) && !known.n[w]) at = i; });
+  if (at < 0) return [];
+  var w = words[at], max = w.length > 6 ? 2 : 1, found = [];
+  known.all.forEach(function (k) {
+    if (Math.abs(k.length - w.length) > max) return;
+    var d = apart(w, k, max);
+    if (d <= max) found.push({k: k, d: d + (k[0] === w[0] ? 0 : 0.5), n: known.n[k]});
+  });
+  found.sort(function (a, b) { return a.d - b.d || b.n - a.n; });
+  return found.slice(0, 12).map(function (f) { return words.map(function (x, i) { return i === at ? f.k : x; }); })
+    .filter(function (ws) { return ws.length < 2 || list.some(function (p) { return hasAll(p, ws); }); })
+    .slice(0, 4).map(function (ws) { var t = ws.join(" "); return t.charAt(0).toUpperCase() + t.slice(1); });
 }
 
 // Shown when a data file did not match its SHA-256 in data/manifest.json.
@@ -288,7 +386,7 @@ function search() {
   field.classList.toggle("has", q.value.length > 0);
   setUrl(raw);
   drawRecent();
-  shownRows = [];
+  shownRows = []; moreLists = [];
   if (indexState !== "ok") {
     stat.textContent = "";
     out.innerHTML = indexState === "error" || indexState === "damaged"
@@ -322,15 +420,15 @@ function search() {
   }
 
   var ti = canon(t);
-  var words = t.split(" ").map(function (w) { return WORD[w] || w; });
+  // "dolo650" also means "dolo 650".
+  var words = t.replace(/([a-z])(\d)/g, "$1 $2").split(" ").map(function (w) { return WORD[w] || w; });
   var list = pick === "ALL" ? allRows : loaded[pick];
   var hits = [], seen = {};
   list.forEach(function (p) {
     var ok = p.nb.indexOf(t) >= 0 || p.ns.indexOf(ti) >= 0;
-    // Several words, like "paracetamol 650": every word must appear in the brand, salts or strengths.
+    // Several words, like "paracetamol 650" or "cipla syrup": each must be in the brand, salts, strengths, form or maker.
     if (!ok && words.length > 1) {
-      var hay = p.nb + " " + p.ns + " " + p.s.map(function (s) { return norm(s[1]); }).join(" ");
-      ok = words.every(function (w) { return hay.indexOf(w) >= 0; });
+      ok = hasAll(p, words);
     }
     if (!ok) return;
     var r = rank(p, t, ti), k = r + "/" + p.s.length + "/" + p.c;
@@ -345,9 +443,11 @@ function search() {
   if (!hits.length) {
     commit = false;
     stat.textContent = "No match in " + where + ".";
+    var maybe = suggest(words, list);
     out.innerHTML = message("No match for &ldquo;" + esc(cut(raw, 60)) + "&rdquo;",
-      "Check the spelling, or try the salt name instead of the brand.",
-      pick !== "ALL" ? '<button type="button" class="pill" data-all>Search all countries</button>' : "");
+      maybe.length ? "Did you mean one of these? Check that the name matches your medicine." : "Check the spelling, or try the salt name instead of the brand.",
+      (maybe.length ? '<div class="chips">' + maybe.map(function (m) { return '<button type="button" data-q="' + esc(m) + '">' + esc(m) + "</button>"; }).join("") + "</div>" : "") +
+      (pick !== "ALL" ? '<button type="button" class="pill" data-all>Search all countries</button>' : ""));
     return;
   }
   last = {q: raw, c: pick};
@@ -443,6 +543,18 @@ out.addEventListener("click", function (e) {
   if (b.hasAttribute("data-retry")) { if (indexState !== "ok") start(); else choose(pick); return; }
   if (b.hasAttribute("data-all")) { pushNext = true; commit = true; choose("ALL"); return; }
   if (b.hasAttribute("data-share")) { share(shownRows[+b.dataset.share]); return; }
+  if (b.dataset.more) {
+    var m = moreLists[+b.dataset.more], box = b.parentNode, first = box.querySelectorAll("button").length - 1;
+    // Very long lists open 300 at a time, so the page stays quick on a phone.
+    var next = m.names.slice(first, first + 300);
+    b.insertAdjacentHTML("beforebegin", next.map(function (n) {
+      return '<button type="button" data-q="' + esc(n) + '" data-c="' + esc(m.c) + '" title="' + esc(n) + '">' + esc(n) + "</button>";
+    }).join(""));
+    var left = m.names.length - first - next.length;
+    if (left > 0) b.textContent = "+" + fmt(left) + " more"; else b.remove();
+    box.querySelectorAll("button")[first].focus({preventScroll: true});
+    return;
+  }
   // A brand from another country: switch to that country, unless All is on.
   if (b.dataset.q) go(b.dataset.q, pick !== "ALL" ? b.dataset.c : null);
 });

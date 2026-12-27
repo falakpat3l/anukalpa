@@ -4,7 +4,7 @@
 
 Type a medicine brand (or a salt) and see the generic name to ask for (salts and strength), plus other brands with the same salts and strength, in India, the US, Canada and the EU.
 
-- Web: https://falakpat3l.github.io/anukalpa/
+- Web: https://falakpatel.com/anukalpa/
 - Android: download the APK from Releases (test build).
 
 For information only. Do not change or stop a medicine without asking your doctor or pharmacist.
@@ -28,6 +28,8 @@ app/                       small Android wrapper that shows docs/ offline
 
 There is no server: the "backend" is the script that builds the data files. The app sends nothing anywhere. Pick a country (or All) to search; generic names are matched across countries, so "paracetamol" also finds US products listed as acetaminophen, and "Pantoprazole 40 mg" matches "Pantoprazole sodium 40 mg". A search stays in the page link (for example `?q=dolo%20650&c=ALL`), so it can be shared or reopened, and Back returns to the previous search.
 
+- **Same type only:** other brands are listed only when they are the same type of medicine (tablets with tablets, injections with injections, slow-release with slow-release). Other types with the same salts are counted, not listed.
+- **Did you mean:** when nothing matches, close spellings are offered. They are never searched by themselves, because similar names can be different medicines.
 - **Offline:** the Android app has every file inside. The website keeps the page and each country list you opened, so it works offline after the first visit.
 - **Share:** each result has a Share button. It opens the phone's share sheet, or copies a link to that brand.
 - **Recent searches:** the last 5 searches show under the search box when it is empty. They are kept only on your device (Clear removes them).
@@ -39,7 +41,13 @@ There is no server: the "backend" is the script that builds the data files. The 
 3. In `docs/sw.js`, raise `VERSION` (for example `v1` to `v2`), so website visitors who used it offline get the new lists.
 4. Commit and push.
 
+To tidy the names in the lists that are already built (without downloading the sources again), run `python3 backend/build_data.py --repair`.
+
 To add an Indian brand, add a line to `backend/brands.csv`, for example `Dolo 650,tablet,Paracetamol 650 mg`, and run the script again.
+
+## Tests
+
+`node --test tests/*.mjs` checks the lists, the medicine types and the spelling suggestions. GitHub runs it on every push.
 
 ## Security
 

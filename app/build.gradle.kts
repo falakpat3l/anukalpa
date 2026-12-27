@@ -9,8 +9,8 @@ android {
         applicationId = "com.falakpat3l.anukalpa"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1-alpha"
+        versionCode = 4
+        versionName = "0.3.0-alpha"
     }
     // The app shows the same web page as the website: the files in ../docs are packed into the APK.
     sourceSets["main"].assets.srcDirs("../docs")

@@ -10,13 +10,14 @@ anukalpa: Generic Finder
 Short description (75/80):
 Find the generic name behind a medicine brand. Offline, no ads, no account.
 
-Full description (1170/4000):
+Full description (1283/4000):
 
 anukalpa (Sanskrit for "an alternative") shows you the generic name to ask for behind a medicine brand, and other brands with the same salts and strength.
 
 Type a brand or a salt, for example Dolo 650, Pan 40 or metformin, and see:
 - The generic name to ask for, with salts and strength
-- Other brands with exactly the same salts and strength
+- Other brands with the same salts and strength, in the same type of medicine (tablets with tablets, injections with injections)
+- Suggestions when a name is misspelled
 - Results for India, the US, Canada and the EU, or all of them together
 
 Useful with Jan Aushadhi and other generic medicine stores, or when your usual brand is out of stock.

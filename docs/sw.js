@@ -7,7 +7,7 @@
 // Security: only complete, plain answers from this site are saved (GET, status 200, not redirected).
 // A data file is saved only if it is valid JSON and matches its SHA-256 in data/manifest.json,
 // so a cut-off or damaged download can never get stuck in the saved copy.
-var VERSION = "v2";
+var VERSION = "v3";
 var CACHE = "anukalpa-" + VERSION;
 var SHELL = ["./", "app.js", "style.css", "manifest.webmanifest", "icon.svg", "icon-192.png",
   "fonts/exo2_regular.woff2", "fonts/exo2_semibold.woff2", "fonts/exo2_bold.woff2"];
